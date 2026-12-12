@@ -24,6 +24,17 @@
       }
     },
     {
+      "kind": "tool",
+      "id": "reverse_engineer_any",
+      "name": "Reverse engineer anything",
+      "description": "Static triage of binaries, archives, WebAssembly and EVM contracts (bytecode or live address): formats, hardening, imports, strings and indicators, selectors, proxies, risk flags. Python stdlib only; needs no network unless you give a contract address.",
+      "version": "1.0.0",
+      "license": "AGPL-3.0",
+      "files": {
+        "tool.json": "2c149e7290c5766a1cb391e17d56ee00b8d0abe956b9c8efd1586bfbdb5ec3e3"
+      }
+    },
+    {
       "kind": "agent",
       "id": "evidence_assistant",
       "name": "证据报告助手",
