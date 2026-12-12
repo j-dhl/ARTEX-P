@@ -36,9 +36,11 @@ process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 const fs = require('fs');
 const path = require('path');
 
-let puppeteer;
-try { puppeteer = require('puppeteer-core'); }
-catch (e) { console.error("[!] run `npm install` in the scripts/ dir first (needs puppeteer-core)"); process.exit(1); }
+let puppeteer, ProxyAgent, setGlobalDispatcher;
+try {
+  puppeteer = require('puppeteer-core');
+  ({ ProxyAgent, setGlobalDispatcher } = require('undici'));
+} catch (e) { console.error("[!] run `npm install` in the scripts/ dir first (needs puppeteer-core, undici)"); process.exit(1); }
 
 function loadCfg(p) {
   const c = JSON.parse(fs.readFileSync(p, 'utf8'));
@@ -90,9 +92,20 @@ function neutralize(txt, n) {
   const ws = [];            // {url,dir,data}  WebSocket frames
   const sse = new Set();    // SSE (text/event-stream) endpoints
 
+  // Forward mode (below) replays real, cookie-bearing requests straight at the
+  // live engagement target. Node's global fetch() ignores HTTP_PROXY/HTTPS_PROXY
+  // entirely (only Chromium, via --proxy-server, honors them) — setting the env
+  // vars here did nothing but look like it worked, so a configured proxy was
+  // silently bypassed on exactly the traffic that matters. Point fetch() at the
+  // proxy explicitly. fetch() can only dispatch through an http(s) proxy, so a
+  // socks5/socks4 proxy is refused rather than silently falling back to direct.
   if (cfg.proxy) {
-    process.env.HTTP_PROXY = cfg.proxy;
-    process.env.HTTPS_PROXY = cfg.proxy;
+    if (!/^https?:\/\//i.test(cfg.proxy)) {
+      console.error(`[!] cfg.proxy=${cfg.proxy} is not http(s) — Node's fetch() can only dispatch through an ` +
+        `http(s) proxy (not socks5/socks4), so the forwarded request would go direct instead. Use an http(s) proxy.`);
+      process.exit(1);
+    }
+    setGlobalDispatcher(new ProxyAgent(cfg.proxy));
   }
   const launchArgs = ['--no-sandbox', '--disable-dev-shm-usage', '--ignore-certificate-errors'];
   if (cfg.proxy) launchArgs.push(`--proxy-server=${cfg.proxy}`);

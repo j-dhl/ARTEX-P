@@ -16,7 +16,7 @@ Static SPA bundle harvester. Framework-agnostic; tuned for webpack + Vite.
 
 Stdlib only. TLS verification is disabled (recon against self-signed/internal hosts).
 """
-import sys, os, re, ssl, json, urllib.request, urllib.parse
+import sys, os, re, ssl, json, hashlib, urllib.request, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 CTX = ssl.create_default_context(); CTX.check_hostname = False; CTX.verify_mode = ssl.CERT_NONE
@@ -135,8 +135,15 @@ def main():
     def dl(url):
         fn = os.path.basename(urllib.parse.urlparse(url).path)
         if not fn.endswith(".js"): return None
-        lp = os.path.join(jsdir, fn)
         if url in have: return have[url]
+        # Distinct chunk URLs often share a basename across micro-frontends — each
+        # app ships its own 2.<hash>.js under a different publicPath. Writing them
+        # to js/<basename> lets one bundle overwrite the other on disk, and its
+        # endpoints vanish from extraction — the opposite of "download EVERY chunk".
+        # Prefix a short hash of the full URL so the local name stays unique and
+        # still readable.
+        tag = hashlib.sha1(url.encode()).hexdigest()[:8]
+        lp = os.path.join(jsdir, tag + "_" + fn)
         data, st = fetch(url, binary=True)
         if st == 200 and data and not data[:15].lstrip().startswith(b"<"):
             open(lp, "wb").write(data); have[url] = lp; return lp
