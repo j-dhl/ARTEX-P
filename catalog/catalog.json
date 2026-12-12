@@ -13,6 +13,17 @@
       }
     },
     {
+      "kind": "skill",
+      "id": "reverse-engineering",
+      "name": "Reverse engineering",
+      "description": "Workflow for triaging binaries, packages, WebAssembly and EVM contracts with reverse_engineer_any, then recording assets and confirmed findings in ARTEX.",
+      "version": "1.0.0",
+      "license": "AGPL-3.0",
+      "files": {
+        "SKILL.md": "f9ba7cda0304b5c353887af5b6a07a5c3401a55c3a2df8a7a102e4a12b41ff31"
+      }
+    },
+    {
       "kind": "tool",
       "id": "catalog_utc_clock",
       "name": "UTC 时间",
@@ -31,7 +42,7 @@
       "version": "1.0.0",
       "license": "AGPL-3.0",
       "files": {
-        "tool.json": "2c149e7290c5766a1cb391e17d56ee00b8d0abe956b9c8efd1586bfbdb5ec3e3"
+        "tool.json": "270082f3f2024b7c8c7665b2eed36d07afba21d9834f22dfa1ced92d82594528"
       }
     },
     {
@@ -49,6 +60,28 @@
       ],
       "files": {
         "agent.json": "f9c6c829efc28a8e16af4653b1bc1b8fd3f9e90ed4187a0a92ae27741be84e0e"
+      }
+    },
+    {
+      "kind": "agent",
+      "id": "reverse_engineer",
+      "name": "Reverse Engineer",
+      "description": "Static reverse-engineering agent: binaries, packages, WebAssembly and EVM contracts, with results recorded as ARTEX assets and findings.",
+      "version": "1.0.0",
+      "license": "AGPL-3.0",
+      "tools": [
+        "reverse_engineer_any",
+        "list_assets",
+        "insert_assets",
+        "list_findings",
+        "report_finding"
+      ],
+      "skills": [
+        "reverse-engineering",
+        "evidence-summary"
+      ],
+      "files": {
+        "agent.json": "bcbfbfca494b1505eae6b7731254fecce83bbb1846526bc81823bfc12cc3d1bd"
       }
     }
   ]
