@@ -14,9 +14,11 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Autumn-27/norma/permission"
 	"golang.org/x/net/html"
+	"golang.org/x/net/html/charset"
 )
 
 // WebFetchConfig tunes the network behavior of a WebFetch tool.
@@ -227,11 +229,12 @@ func webFetchRunner(cfg WebFetchConfig) func(context.Context, json.RawMessage, *
 			header += "Retry-After: " + retry + "\n"
 		}
 
+		text := decodeBody(body, resp.Header.Get("content-type"))
 		var out string
 		if strings.Contains(strings.ToLower(resp.Header.Get("content-type")), "html") {
-			doc, perr := html.Parse(strings.NewReader(string(body)))
+			doc, perr := html.Parse(strings.NewReader(text))
 			if perr != nil { // html.Parse is lenient; this is effectively unreachable
-				out = string(body)
+				out = text
 			} else {
 				out = htmlToMarkdown(doc)
 				if in.Extract {
@@ -241,10 +244,44 @@ func webFetchRunner(cfg WebFetchConfig) func(context.Context, json.RawMessage, *
 				}
 			}
 		} else {
-			out = string(body)
+			out = text
 		}
 		return Text(truncate(header+strings.TrimSpace(out), 50000)), nil
 	}
+}
+
+// decodeBody converts a response body to UTF-8. Bodies that already are valid
+// UTF-8 are kept as-is whatever the server claims: real GBK or Latin-1 text is
+// essentially never valid UTF-8, while a stale "charset=iso-8859-1" default on
+// a UTF-8 site is common. Otherwise the BOM, the Content-Type charset and the
+// HTML <meta> prescan decide (golang.org/x/net/html/charset). Without this a
+// GBK page reaches the model as U+FFFD runs, because invalid UTF-8 is replaced
+// both in the JSON request and at the PostgreSQL boundary.
+func decodeBody(body []byte, contentType string) string {
+	if b := trimPartialRune(body); utf8.Valid(b) {
+		return strings.TrimPrefix(string(b), "\uFEFF")
+	}
+	enc, _, _ := charset.DetermineEncoding(body, contentType)
+	decoded, err := enc.NewDecoder().Bytes(body)
+	if err != nil {
+		return string(body)
+	}
+	return strings.TrimPrefix(string(decoded), "\uFEFF")
+}
+
+// trimPartialRune drops a UTF-8 sequence cut off at the end of b, as the
+// maxFetchBytes cap does mid-character on large pages, so that a cut alone does
+// not make a UTF-8 body look like a legacy encoding.
+func trimPartialRune(b []byte) []byte {
+	for i := len(b) - 1; i >= 0 && i >= len(b)-(utf8.UTFMax-1); i-- {
+		if utf8.RuneStart(b[i]) {
+			if !utf8.FullRune(b[i:]) {
+				return b[:i]
+			}
+			break
+		}
+	}
+	return b
 }
 
 var (

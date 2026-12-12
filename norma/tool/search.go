@@ -35,7 +35,7 @@ func NewGlob() CoreTool {
 	})
 }
 
-func runGlob(_ context.Context, input json.RawMessage, tc *ToolContext) (Result, error) {
+func runGlob(ctx context.Context, input json.RawMessage, tc *ToolContext) (Result, error) {
 	var in struct {
 		Pattern string `json:"pattern"`
 		Path    string `json:"path"`
@@ -55,7 +55,10 @@ func runGlob(_ context.Context, input json.RawMessage, tc *ToolContext) (Result,
 		mod  int64
 	}
 	var matches []match
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
 		if err != nil {
 			return nil
 		}
@@ -78,6 +81,9 @@ func runGlob(_ context.Context, input json.RawMessage, tc *ToolContext) (Result,
 		}
 		return nil
 	})
+	if walkErr != nil {
+		return Errorf("Error: Glob cancelled: " + walkErr.Error()), nil
+	}
 	sort.Slice(matches, func(i, j int) bool { return matches[i].mod > matches[j].mod })
 	if len(matches) == 0 {
 		return Text("No files found"), nil
@@ -166,7 +172,7 @@ func NewGrep() CoreTool {
 	})
 }
 
-func runGrep(_ context.Context, input json.RawMessage, tc *ToolContext) (Result, error) {
+func runGrep(ctx context.Context, input json.RawMessage, tc *ToolContext) (Result, error) {
 	var in struct {
 		Pattern    string `json:"pattern"`
 		Path       string `json:"path"`
@@ -245,7 +251,10 @@ func runGrep(_ context.Context, input json.RawMessage, tc *ToolContext) (Result,
 		return Errorf(fmt.Sprintf("Error: %v", statErr)), nil
 	}
 	if info.IsDir() {
-		_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if cerr := ctx.Err(); cerr != nil {
+				return cerr
+			}
 			if err != nil {
 				return nil
 			}
@@ -267,6 +276,9 @@ func runGrep(_ context.Context, input json.RawMessage, tc *ToolContext) (Result,
 			scan(p, root)
 			return nil
 		})
+		if walkErr != nil {
+			return Errorf("Error: Grep cancelled: " + walkErr.Error()), nil
+		}
 	} else {
 		scan(root, filepath.Dir(root))
 	}

@@ -63,6 +63,9 @@ func runMultiEdit(_ context.Context, input json.RawMessage, tc *ToolContext) (Re
 	content := string(data)
 	total := 0
 	for i, e := range in.Edits {
+		if e.OldString == "" {
+			return Errorf(fmt.Sprintf("Error in edit %d: old_string must not be empty", i+1)), nil
+		}
 		if e.OldString == e.NewString {
 			return Errorf(fmt.Sprintf("Error in edit %d: old_string and new_string are identical", i+1)), nil
 		}

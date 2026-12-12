@@ -187,6 +187,7 @@ function ToolEditor({
     }
   }
   async function reset() {
+    if (!window.confirm(`确定将「${tool.key}」恢复为代码默认？\n\n将覆盖描述、参数默认值与 Agent 绑定，并重新启用该工具。`)) return;
     try {
       await api.resetTool(tool.key);
       toast.success(`已恢复「${tool.key}」为代码默认`);
@@ -643,6 +644,7 @@ function CustomToolDialog({
   }
   async function del() {
     if (!tool) return;
+    if (!window.confirm(`确定删除自定义工具「${tool.key}」？此操作不可撤销。`)) return;
     try {
       await api.deleteCustomTool(tool.key);
       toast.success("已删除");

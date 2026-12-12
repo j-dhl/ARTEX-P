@@ -1,9 +1,11 @@
 package tool
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,7 +36,10 @@ func NewRead() CoreTool {
 
 const maxLineLen = 2000
 
-func runRead(_ context.Context, input json.RawMessage, tc *ToolContext) (Result, error) {
+// readCtxCheckEvery is how many lines Read scans between cancellation checks.
+const readCtxCheckEvery = 4096
+
+func runRead(ctx context.Context, input json.RawMessage, tc *ToolContext) (Result, error) {
 	var in struct {
 		FilePath string `json:"file_path"`
 		Offset   int    `json:"offset"`
@@ -51,44 +56,90 @@ func runRead(_ context.Context, input json.RawMessage, tc *ToolContext) (Result,
 	if info.IsDir() {
 		return Errorf(fmt.Sprintf("Error: %s is a directory, not a file. Use LS or Glob to list its contents.", in.FilePath)), nil
 	}
-	data, err := os.ReadFile(path)
+	// A FIFO blocks in open() forever and a device like /dev/zero never hits EOF;
+	// neither can be interrupted once started, so refuse before opening.
+	if !info.Mode().IsRegular() {
+		return Errorf(fmt.Sprintf("Error: %s is not a regular file (%s). Use Bash to read pipes or devices.", in.FilePath, info.Mode().Type())), nil
+	}
+	f, err := os.Open(path)
 	if err != nil {
 		return Errorf(fmt.Sprintf("Error reading %s: %v", in.FilePath, err)), nil
 	}
-	if isBinary(data) {
-		return Text(fmt.Sprintf("[binary file %s not shown — %d bytes]", in.FilePath, len(data))), nil
+	defer f.Close()
+
+	r := bufio.NewReaderSize(f, 64<<10)
+	if head, _ := r.Peek(8000); isBinary(head) {
+		return Text(fmt.Sprintf("[binary file %s not shown — %d bytes]", in.FilePath, info.Size())), nil
 	}
-	lines := strings.Split(string(data), "\n")
 	start := 0
 	if in.Offset > 0 {
 		start = in.Offset - 1
-	}
-	if start > len(lines) {
-		start = len(lines)
 	}
 	limit := in.Limit
 	if limit <= 0 {
 		limit = 2000
 	}
-	end := start + limit
-	if end > len(lines) {
-		end = len(lines)
-	}
+
 	var b strings.Builder
-	for i := start; i < end; i++ {
-		line := lines[i]
-		if len(line) > maxLineLen {
-			line = line[:maxLineLen] + "… [line truncated]"
+	sawData := false
+	for n := 0; n < start+limit; n++ {
+		if n%readCtxCheckEvery == 0 && ctx.Err() != nil {
+			return Errorf("Error: Read cancelled: " + ctx.Err().Error()), nil
 		}
-		fmt.Fprintf(&b, "%6d\t%s\n", i+1, line)
+		line, truncated, ok, err := readLine(r, n >= start)
+		if err != nil {
+			return Errorf(fmt.Sprintf("Error reading %s: %v", in.FilePath, err)), nil
+		}
+		if !ok {
+			break
+		}
+		sawData = true
+		if n < start {
+			continue
+		}
+		if truncated {
+			line += "… [line truncated]"
+		}
+		fmt.Fprintf(&b, "%6d\t%s\n", n+1, line)
 	}
 	if b.Len() == 0 {
-		if len(data) == 0 {
+		if !sawData && start == 0 {
 			return Text("(file is empty)"), nil
 		}
 		return Text("(no lines in the requested range)"), nil
 	}
 	return Text(readCapture(tc, b.String(), start)), nil
+}
+
+// readLine returns the next line without its "\n" (a "\r" is kept, matching
+// cat -n). At most maxLineLen bytes are retained — the rest of an over-long line
+// is skipped, not buffered — and only when keep is set, so paging past millions
+// of lines costs no allocation. ok is false at EOF; a final line without a
+// trailing newline is still returned, but a trailing newline yields no extra line.
+func readLine(r *bufio.Reader, keep bool) (line string, truncated, ok bool, err error) {
+	var buf []byte
+	for {
+		chunk, e := r.ReadSlice('\n')
+		if e != nil && e != bufio.ErrBufferFull && e != io.EOF {
+			return "", false, false, e
+		}
+		end := e == nil
+		if end {
+			chunk = chunk[:len(chunk)-1]
+		}
+		if len(chunk) > 0 || end {
+			ok = true
+		}
+		if keep {
+			if room := maxLineLen - len(buf); len(chunk) > room {
+				chunk, truncated = chunk[:room], true
+			}
+			buf = append(buf, chunk...)
+		}
+		if e != bufio.ErrBufferFull {
+			return string(buf), truncated, ok, nil
+		}
+	}
 }
 
 // readOutputBonus lifts the Read tool's output budget above the shared default
@@ -220,6 +271,11 @@ func runEdit(_ context.Context, input json.RawMessage, tc *ToolContext) (Result,
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
 		return Result{}, err
+	}
+	// An empty old_string matches between every rune: with replace_all it
+	// interleaves new_string through the whole file and reports success.
+	if in.OldString == "" {
+		return Errorf("Error: old_string must not be empty; use Write to create or replace a whole file"), nil
 	}
 	if in.OldString == in.NewString {
 		return Errorf("Error: old_string and new_string are identical"), nil
